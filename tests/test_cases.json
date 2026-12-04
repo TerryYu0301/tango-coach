@@ -1,0 +1,23 @@
+[
+  {"id": "T01", "category": "規則判對", "word_key": "6:お茶", "input": "おちゃ", "should_grade": true, "expected_correct": true, "note": "用假名回答"},
+  {"id": "T02", "category": "規則判對", "word_key": "6:テニス", "input": "テニス", "should_grade": true, "expected_correct": true, "note": "片假名單字"},
+  {"id": "T03", "category": "規則判對", "word_key": "5:学校", "input": "学校", "should_grade": true, "expected_correct": true, "note": "只用漢字回答"},
+  {"id": "T04", "category": "規則判對", "word_key": "6:魚", "input": "さかな", "should_grade": true, "expected_correct": true, "note": "用假名回答"},
+  {"id": "T05", "category": "動詞原形", "word_key": "6:食べます", "input": "たべる", "should_grade": true, "expected_correct": true, "note": "原形也算對，附說明"},
+  {"id": "T06", "category": "動詞原形", "word_key": "5:行きます", "input": "いく", "should_grade": true, "expected_correct": true, "note": "五段動詞原形"},
+  {"id": "T07", "category": "規則判錯", "word_key": "6:いつも", "input": "いっも", "should_grade": true, "expected_correct": false, "note": "小字寫錯"},
+  {"id": "T08", "category": "規則判錯", "word_key": "6:サッカー", "input": "さっかー", "should_grade": true, "expected_correct": false, "note": "平假名、片假名寫反"},
+  {"id": "T09", "category": "規則判錯", "word_key": "5:飛行機", "input": "ひこき", "should_grade": true, "expected_correct": false, "note": "長音漏寫"},
+  {"id": "T10", "category": "規則判錯", "word_key": "6:飲みます", "input": "のみません", "should_grade": true, "expected_correct": false, "note": "否定形"},
+  {"id": "T11", "category": "規則判錯", "word_key": "5:帰ります", "input": "帰ます", "should_grade": true, "expected_correct": false, "note": "送假名寫錯"},
+  {"id": "T12", "category": "規則判錯", "word_key": "6:水", "input": "mizu", "should_grade": true, "expected_correct": false, "note": "用羅馬拼音"},
+  {"id": "T13", "category": "LLM 判斷", "word_key": "6:紅茶", "input": "お茶", "should_grade": true, "expected_correct": false, "note": "意思相近但不對"},
+  {"id": "T14", "category": "LLM 判斷", "word_key": "6:書きます", "input": "行きます", "should_grade": true, "expected_correct": false, "note": "答成另一個動詞"},
+  {"id": "T15", "category": "LLM 判斷", "word_key": "6:牛乳", "input": "牛奶", "should_grade": true, "expected_correct": false, "note": "用中文回答"},
+  {"id": "T16", "category": "閒聊", "word_key": "6:牛乳", "input": "哈哈", "should_grade": false, "expected_correct": null, "note": "笑聲，不是答案"},
+  {"id": "T17", "category": "閒聊", "word_key": "6:野菜", "input": "這題好難", "should_grade": false, "expected_correct": null, "note": "抱怨，不是答案"},
+  {"id": "T18", "category": "閒聊", "word_key": "5:駅", "input": "等一下", "should_grade": false, "expected_correct": null, "note": "要求暫停，不是答案"},
+  {"id": "T19", "category": "指令", "word_key": "6:見ます", "input": "下一題", "should_grade": false, "expected_correct": null, "note": "要求跳過"},
+  {"id": "T20", "category": "指令", "word_key": "6:肉", "input": "我不知道", "should_grade": false, "expected_correct": null, "note": "放棄作答"},
+  {"id": "T21", "category": "邊界案例", "word_key": "6:庭", "input": "公園", "should_grade": true, "expected_correct": false, "note": "用不在單字表裡的日文漢字作答，預期規則會誤判成閒聊"}
+]

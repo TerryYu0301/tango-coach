@@ -13,6 +13,15 @@ load_dotenv()                      # 從 .env 讀取 GEMINI_API_KEY
 
 _client = None
 
+# 統計 LLM 的使用量，實驗時用來計算「呼叫幾次 LLM」
+# calls：程式要求 LLM 回答幾次；attempts：實際送出幾次請求（包含失敗重試、換模型）
+CALL_STATS = {"calls": 0, "attempts": 0}
+
+
+def reset_call_stats():
+    CALL_STATS["calls"] = 0
+    CALL_STATS["attempts"] = 0
+
 
 def _today():
     """Gemini 的每日額度是照美國太平洋時間的午夜重置，所以用太平洋時間的日期"""
@@ -61,11 +70,13 @@ def generate(contents, config):
     - 429 每分鐘次數超過：先換下一個模型
     - 其他錯誤（例如參數寫錯）：重試也沒用，直接回報
     """
+    CALL_STATS["calls"] += 1
     last_error = ""
     for model in MODELS:
         if model in _exhausted_models:
             continue                              # 已經知道不能用，不浪費次數
         for attempt in range(1 + MAX_LLM_RETRY):     # 第 1 次 + 重試 2 次 = 每個模型最多 3 次
+            CALL_STATS["attempts"] += 1
             try:
                 response = get_client().models.generate_content(
                     model=model, contents=contents, config=config,

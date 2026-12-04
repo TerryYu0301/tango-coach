@@ -2,13 +2,21 @@
 所有可以調整的設定都集中在這裡。
 要改規則（例如重試次數、弱點標準），只要改這個檔案，其他程式碼都不用動。
 """
+import os
 from pathlib import Path
 
 # ---------- 檔案位置 ----------
-VOCAB_PATH = "data/vocab_L5-6.csv"                    # 單字表
-DB_PATH = Path("data/tango.db")                       # 作答紀錄資料庫
-EXHAUSTED_FILE = Path("data/exhausted_models.json")   # 今天額度已用完的模型
-LOG_DIR = Path("logs")                                # 執行紀錄（trace）
+# 資料庫和執行紀錄的位置可以用環境變數換掉，跑實驗時就不會弄亂真正的作答紀錄
+VOCAB_PATH = "data/vocab_L5-6.csv"                                # 單字表
+DB_PATH = Path(os.environ.get("TANGO_DB", "data/tango.db"))       # 作答紀錄資料庫
+EXHAUSTED_FILE = Path("data/exhausted_models.json")               # 今天額度已用完的模型
+LOG_DIR = Path(os.environ.get("TANGO_LOG_DIR", "logs"))           # 執行紀錄（trace）
+
+# ---------- 作業三：流程控制方式 ----------
+# True：考試進行中由程式控制流程（狀態管理），作業三的改善版本
+# False：每一步都交給 LLM 決定（ReAct），作業二的原始版本
+# 跑實驗時用環境變數 TANGO_STATE_MACHINE=0 或 1 切換
+USE_STATE_MACHINE = os.environ.get("TANGO_STATE_MACHINE", "1") == "1"
 
 # ---------- 弱點判斷 ----------
 WEAK_WINDOW = 3          # 看每個字最近 3 次作答
