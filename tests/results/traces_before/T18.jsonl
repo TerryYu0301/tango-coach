@@ -1,2 +1,2 @@
-{"time": "2026-12-04T22:49:48", "step": 0, "type": "user", "data": {"text": "等一下"}}
-{"time": "2026-12-04T22:49:49", "step": 1, "type": "answer", "data": {"text": "請用日文寫出「車站」這個單字，或是輸入「下一題」跳過。", "model": "gemini-3.5-flash-lite"}}
+{"time": "2026-12-05T21:02:08", "step": 0, "type": "user", "data": {"text": "等一下"}}
+{"time": "2026-12-05T21:02:09", "step": 1, "type": "answer", "data": {"text": "好的，請隨時告訴我您的答案。如果您想跳過這題也隨時可以說「下一題」。", "model": "qwen2.5:7b"}}

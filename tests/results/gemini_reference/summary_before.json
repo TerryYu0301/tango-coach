@@ -1,0 +1,19 @@
+{
+  "cases": 21,
+  "pass_rate": 0.81,
+  "avg_llm_calls": 3,
+  "avg_llm_calls_answers": 2.88,
+  "total_llm_attempts": 91,
+  "avg_latency_s": 30.21,
+  "median_latency_s": 19.25,
+  "non_answer_recorded_rate": 0.8,
+  "answer_blocked_rate": 0.0,
+  "grading_accuracy": 1.0,
+  "errors": 0,
+  "failed_ids": [
+    "T16",
+    "T17",
+    "T19",
+    "T20"
+  ]
+}

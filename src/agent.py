@@ -1,8 +1,6 @@
 import json
 from datetime import datetime
 
-from google.genai import types
-
 from src.config import (DB_PATH, LOG_DIR, MAX_ANSWER_ATTEMPTS, MAX_REACT_STEPS,
                         USE_STATE_MACHINE, VOCAB_PATH)
 from src.db import get_stats, init_db, make_word_key, record_result
@@ -78,7 +76,7 @@ TOOLS = {
 }
 
 
-# ---------- 告訴 Gemini 有哪些工具可以用（名稱、用途、參數） ----------
+# ---------- 告訴 LLM 有哪些工具可以用（名稱、用途、參數） ----------
 
 TOOL_DECLARATIONS = [
     {
@@ -154,12 +152,8 @@ SYSTEM_PROMPT = """你是「Tango Coach」，幫台灣大學生準備日文單�
 10. 使用者答錯時，或使用者要求看例句時，呼叫 search_examples 找例句，並用一兩句話說明例句的情境，幫助記憶。
 11. 例句只能用 search_examples 回傳的句子，不可以自己編；找不到就直接告訴使用者這次找不到例句。"""
 
-CONFIG = types.GenerateContentConfig(
-    system_instruction=SYSTEM_PROMPT,
-    tools=[types.Tool(function_declarations=TOOL_DECLARATIONS)],
-    automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True),
-    temperature=0,
-)
+# Ollama 的工具格式：每個工具外面再包一層 {"type": "function", "function": ...}
+TOOLS_FOR_LLM = [{"type": "function", "function": d} for d in TOOL_DECLARATIONS]
 
 
 # ---------- 執行紀錄（trace） ----------
@@ -202,8 +196,8 @@ def run_turn(session, user_input):
 
 def append_exchange(session, user_text, reply):
     """把一問一答加進對話紀錄，之後 LLM 回應閒聊時才知道考到哪裡"""
-    session["history"].append(types.Content(role="user", parts=[types.Part(text=user_text)]))
-    session["history"].append(types.Content(role="model", parts=[types.Part(text=reply)]))
+    session["history"].append({"role": "user", "content": user_text})
+    session["history"].append({"role": "assistant", "content": reply})
 
 
 def run_quiz_turn(session, user_input):
@@ -267,7 +261,7 @@ def run_quiz_turn(session, user_input):
 def seed_quiz(session, word_keys):
     """
     實驗用：直接用指定的單字開始一輪考試，讓改善前後考的是完全相同的題目。
-    改善前、改善後都會把題目以相同的文字放進對話紀錄。
+    改善前、改善後都會把題目以相同的格式放進對話紀錄。
     """
     questions = []
     for key in word_keys:
@@ -276,9 +270,16 @@ def seed_quiz(session, word_keys):
     quiz = session["quiz"]
     quiz.start(questions)
     session["answer_count"] = {}
-    observation = json.dumps({"ok": True, "questions": questions}, ensure_ascii=False)
-    reply = f"（pick_words 的結果：{observation}）\n\n{quiz.question_text()}"
-    append_exchange(session, f"考我 {len(word_keys)} 題", reply)
+    # 用和真實使用時相同的格式放進對話紀錄：LLM 呼叫 pick_words → 工具回傳題目 → LLM 出第一題
+    # （如果只用一段文字描述工具結果，小型模型會模仿那段文字，自己「編」工具結果，而不是真的呼叫工具）
+    reply = quiz.question_text()
+    history = session["history"]
+    history.append({"role": "user", "content": f"考我 {len(word_keys)} 題"})
+    history.append({"role": "assistant", "content": "",
+                    "tool_calls": [{"function": {"name": "pick_words", "arguments": {"n": len(word_keys)}}}]})
+    history.append({"role": "tool", "tool_name": "pick_words",
+                    "content": json.dumps({"result": {"ok": True, "questions": questions}}, ensure_ascii=False)})
+    history.append({"role": "assistant", "content": reply})
     if not USE_STATE_MACHINE:
         quiz.start([])          # 原始版本不使用考試狀態，題目只存在對話紀錄裡
     return reply
@@ -290,29 +291,26 @@ def run_react_turn(session, user_input, llm_text=None):
     """處理使用者的一句話：LLM 思考 → 呼叫工具 → 看結果 → 再思考…，直到它直接回覆使用者"""
     history = session["history"]
     session["last_user_input"] = user_input           # 記住使用者這一輪「真正」輸入的內容
-    history.append(types.Content(role="user", parts=[types.Part(text=llm_text or user_input)]))
+    history.append({"role": "user", "content": llm_text or user_input})
     log_trace(session, 0, "user", {"text": user_input})
 
     for step in range(1, MAX_REACT_STEPS + 1):
         # 1. 讓 LLM 根據目前為止的對話決定下一步
-        r = generate(history, CONFIG)
+        r = generate(history, tools=TOOLS_FOR_LLM, system=SYSTEM_PROMPT)
         if not r["ok"]:
             log_trace(session, step, "error", {"error": r["error"]})
             return "（系統）LLM 暫時無法使用，請稍後再試。"
 
-        response = r["response"]
-        if not response.candidates or response.candidates[0].content is None:
+        text = r["text"]
+        calls = r["tool_calls"]                       # [(工具名稱, 參數), ...]
+        if not text and not calls:
             log_trace(session, step, "error", {"error": "LLM 沒有回傳內容"})
             return "（系統）LLM 沒有回應，請再說一次。"
 
-        content = response.candidates[0].content
-        history.append(content)                       # LLM 說的話也要加進對話紀錄
-
-        text = ""
-        for part in content.parts or []:
-            if part.text:
-                text += part.text
-        calls = response.function_calls or []
+        assistant_msg = {"role": "assistant", "content": text}
+        if r["message"].get("tool_calls"):
+            assistant_msg["tool_calls"] = r["message"]["tool_calls"]
+        history.append(assistant_msg)                 # LLM 說的話也要加進對話紀錄
 
         # 2. 沒有要呼叫工具 → 這就是要給使用者的回覆，這一輪結束
         if not calls:
@@ -322,22 +320,21 @@ def run_react_turn(session, user_input, llm_text=None):
         # 3. 有要呼叫工具 → 由程式執行工具，把結果（Observation）交回給 LLM
         if text:
             log_trace(session, step, "thought", {"text": text})
-        result_parts = []
-        for call in calls:
-            args = dict(call.args or {})
-            log_trace(session, step, "action", {"tool": call.name, "args": args, "model": r["model"]})
+        for name, args in calls:
+            args = dict(args or {})
+            log_trace(session, step, "action", {"tool": name, "args": args, "model": r["model"]})
 
             result = None
 
-            if call.name == "pick_words":
+            if name == "pick_words":
                 session["answer_count"] = {}              # 開始新的一輪，作答次數歸零
 
-            if call.name == "check_answer" and USE_STATE_MACHINE and session["quiz"].active():
+            if name == "check_answer" and USE_STATE_MACHINE and session["quiz"].active():
                 # Guardrail 3（作業三）：考試中被判斷為閒聊的話，不准 LLM 拿去批改
                 result = {"ok": False, "error": "這句話不是答案，不能批改。請簡短回應使用者，並提醒他作答。"}
                 log_trace(session, step, "guardrail", {"message": "閒聊被擋下，不批改", "raw": user_input})
 
-            elif call.name == "check_answer":
+            elif name == "check_answer":
                 # Guardrail 1：批改一律用使用者的原始輸入，不採用 LLM 傳來的版本（LLM 可能會擅自修改答案）
                 raw = session["last_user_input"]
                 if args.get("user_answer") != raw:
@@ -353,41 +350,38 @@ def run_react_turn(session, user_input, llm_text=None):
                     result = {"ok": False, "error": f"這一題已經作答過 {used} 次，不能再批改，請出下一題"}
                     log_trace(session, step, "guardrail", {"message": "同一題重複作答，已擋下", "word_key": key})
 
-            tool = TOOLS.get(call.name)
+            tool = TOOLS.get(name)
             if result is not None:
                 pass                                      # 已經被 Guardrail 擋下，不執行工具
             elif tool is None:
-                result = {"ok": False, "error": f"沒有叫做 {call.name} 的工具"}
+                result = {"ok": False, "error": f"沒有叫做 {name} 的工具"}
             else:
                 try:
                     result = tool(**args)
                 except Exception as e:                # 參數錯誤之類的，也回報給 LLM，不讓程式當掉
                     result = {"ok": False, "error": f"工具執行失敗：{e}"}
 
-                if call.name == "check_answer" and result.get("ok"):
+                if name == "check_answer" and result.get("ok"):
                     key = args.get("word_key")            # 批改成功才算一次（LLM 掛掉的話可以重答）
                     session["answer_count"][key] = session["answer_count"].get(key, 0) + 1
                     session["last_check"] = {"graded": True, "correct": result.get("correct"),
                                              "recorded": result.get("recorded", False)}
 
-            log_trace(session, step, "observation", {"tool": call.name, "result": result})
+            log_trace(session, step, "observation", {"tool": name, "result": result})
 
             # 作業三：拿到題目後，由程式記住考試狀態並直接出第一題，不用再問 LLM
-            if USE_STATE_MACHINE and call.name == "pick_words" and result.get("ok"):
+            if USE_STATE_MACHINE and name == "pick_words" and result.get("ok"):
                 quiz = session["quiz"]
                 quiz.start(result["questions"])
-                result_parts.append(
-                    types.Part.from_function_response(name=call.name, response={"result": result})
-                )
-                history.append(types.Content(role="user", parts=result_parts))
+                history.append({"role": "tool", "tool_name": name,
+                                "content": json.dumps({"result": result}, ensure_ascii=False)})
                 reply = f"好的，這一輪共 {len(result['questions'])} 題。\n\n{quiz.question_text()}"
-                history.append(types.Content(role="model", parts=[types.Part(text=reply)]))
+                history.append({"role": "assistant", "content": reply})
                 log_trace(session, step, "answer", {"text": reply, "model": None})
                 return reply
-            result_parts.append(
-                types.Part.from_function_response(name=call.name, response={"result": result})
-            )
-        history.append(types.Content(role="user", parts=result_parts))
+            # 工具的結果（Observation）交回給 LLM
+            history.append({"role": "tool", "tool_name": name,
+                            "content": json.dumps({"result": result}, ensure_ascii=False)})
 
     log_trace(session, MAX_REACT_STEPS, "error", {"error": "超過最大步數"})
     return f"（系統）已經跑了 {MAX_REACT_STEPS} 步還沒完成，先停下來。請換個說法再試一次。"

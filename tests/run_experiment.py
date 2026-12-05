@@ -97,7 +97,7 @@ def run(mode, sleep_s, only):
               f"LLM={row['llm_calls']}次 {latency}秒 {'通過' if passed else '未通過'}")
 
         if row["llm_attempts"] > 0 and sleep_s > 0:
-            time.sleep(sleep_s)                                # 避免超過每分鐘的呼叫次數限制
+            time.sleep(sleep_s)                                # 需要時可以間隔一下（例如使用有次數限制的服務）
 
     if only:
         rows = merge_with_previous(mode, rows)                 # 只重跑部分案例時，合併回原本的結果
@@ -206,7 +206,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--mode", choices=["before", "after"])
     parser.add_argument("--compare", action="store_true")
-    parser.add_argument("--sleep", type=float, default=13, help="呼叫過 LLM 的案例之後等幾秒")
+    parser.add_argument("--sleep", type=float, default=0, help="呼叫過 LLM 的案例之後等幾秒（本機模型沒有次數限制，預設不等）")
     parser.add_argument("--only", nargs="*", help="只跑指定的案例，例如 --only T01 T16")
     args = parser.parse_args()
     if args.compare:

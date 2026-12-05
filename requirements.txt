@@ -1,3 +1,2 @@
-google-genai==2.34.0
-python-dotenv==1.2.4
-tzdata==2026.6
+# 作業三起改用 Ollama 在本機執行開源模型，程式只用到 Python 內建的套件，不需要另外安裝。
+# 需要另外安裝的是 Ollama 本身（https://ollama.com），並下載模型：ollama pull qwen2.5:7b
