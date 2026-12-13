@@ -28,9 +28,10 @@ def build_vocab_kanji(words):
     return forms
 
 
-def classify_input(text, word, vocab_kanji):
+def classify_input(text, word, vocab_kanji, direction="zh_to_ja"):
     """
     判斷使用者在考試中的輸入是什麼意圖。
+    direction：這一題的題型，zh_to_ja（看中文寫日文）或 ja_to_zh（看日文寫中文）
     回傳 {"intent": "answer" / "command" / "chat", "reason": 判斷理由}
     """
     t = normalize(text or "")
@@ -38,6 +39,15 @@ def classify_input(text, word, vocab_kanji):
         return {"intent": "chat", "reason": "空白輸入"}
 
     has_kana = KANA_PATTERN.search(t) is not None
+
+    # 看日文寫中文的題目：答案本來就是中文，沒辦法用「有沒有假名」分辨閒聊，
+    # 所以除了指令以外都當成作答（已知限制：這種題型的閒聊會被當成答錯）
+    if direction == "ja_to_zh":
+        lower = t.lower()
+        for w in SKIP_WORDS:
+            if w in lower:
+                return {"intent": "command", "reason": f"包含指令詞「{w}」"}
+        return {"intent": "answer", "reason": "看日文寫中文的題目，非指令一律視為作答"}
 
     # 1. 指令：沒有假名，而且包含「下一題」這類詞
     if not has_kana:

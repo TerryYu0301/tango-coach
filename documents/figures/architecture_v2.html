@@ -1,0 +1,67 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:"Noto Sans CJK TC",sans-serif;background:#fff;color:#1f1f1f;width:1240px;padding:18px}
+h1{font-size:17px;font-weight:700;margin-bottom:12px}
+.grid{display:grid;grid-template-columns:170px 1fr 230px;gap:16px;align-items:start}
+.box{border:1.5px solid #9e9e9e;border-radius:8px;padding:8px 10px;background:#fff;font-size:12.5px;line-height:1.45}
+.box b{font-size:13.5px;display:block;margin-bottom:2px}
+.llm{border-color:#257de0;background:#eef5fd}
+.dash{border:1.5px dashed #257de0}
+.container{border:2px solid #6b6b6b;border-radius:10px;padding:10px;background:#fafafa}
+.ctitle{font-size:13px;font-weight:700;margin-bottom:8px;color:#444}
+.row{display:grid;gap:10px;margin-bottom:10px}
+.r3{grid-template-columns:1.25fr 1.25fr 1fr}
+.r4{grid-template-columns:repeat(4,1fr)}
+.r3b{grid-template-columns:1fr 1fr 1fr}
+.label{font-size:12px;color:#555;margin:2px 0 6px}
+.small{font-size:11.5px;color:#444}
+.guard{border-color:#6b6b6b;background:#fff}
+.legend{display:flex;gap:22px;font-size:12px;margin-top:12px;align-items:center}
+.sw{display:inline-block;width:22px;height:13px;border-radius:3px;vertical-align:middle;margin-right:6px}
+.arrow{font-size:12px;color:#257de0;text-align:center;margin:4px 0}
+ul{padding-left:16px} li{margin:1px 0}
+</style></head><body>
+<h1>Tango Coach 系統架構（v2.0）：考試流程由程式控制，LLM 只負責理解指令與閒聊</h1>
+<div class="grid">
+  <div>
+    <div class="box"><b>使用者（CLI）</b>輸入練習指令、作答、閒聊<br><span class="small">例：考我第 6 課 3 題、おちゃ、下一題、哈哈</span></div>
+    <div class="arrow">⇄ 每一句輸入</div>
+    <div class="box"><b>練習結果</b>題目、對錯與錯誤類型、正確答案、例句、每輪總結、弱點統計</div>
+  </div>
+  <div class="container">
+    <div class="ctitle">Agent 容器（Podman）　run_turn：考試進行中 → 考試流程控制；其他時候 → ReAct 控制器</div>
+    <div class="row r3">
+      <div class="box llm"><b>ReAct 控制器（考試以外）</b>LLM 理解指令，決定呼叫 pick_words、get_stats；考試中只負責回應閒聊，且不能呼叫 check_answer</div>
+      <div class="box"><b>考試流程控制（狀態管理）</b>QuizState 記住題目、第幾題、每題結果<br>意圖判斷：作答／指令／閒聊<br>作答 → 批改、記錄、找例句、出下一題</div>
+      <div class="box"><b>規則備援</b>LLM 連不上時，用規則解析「考第 6 課 3 題」直接出題、查詢弱點，練習不中斷</div>
+    </div>
+    <div class="label">Tools（Python 函式）</div>
+    <div class="row r4">
+      <div class="box"><b>pick_words</b>弱點 → 久未練習 → 新字 → 複習 → 熟練<br><span class="small">輸入：題數、課數、題型</span></div>
+      <div class="box dash"><b>check_answer</b>規則優先批改；判斷不了才請 LLM 回傳 JSON 與理由；答案含操控詞直接判錯</div>
+      <div class="box"><b>get_stats</b>正確率、弱點字、熟練字、最後練習時間</div>
+      <div class="box"><b>search_examples</b>查 Tatoeba 例句與中文翻譯；找不到就照實說，不讓 LLM 造句</div>
+    </div>
+    <div class="label">資料與內部函式</div>
+    <div class="row r3b">
+      <div class="box"><b>單字表（CSV）</b>load_vocab 讀入並檢查格式</div>
+      <div class="box"><b>學習紀錄（SQLite）</b>check_answer 批改後自動呼叫 record_result 寫入</div>
+      <div class="box"><b>設定（config.py）</b>重試界線、弱點標準、模型名稱、操控詞清單</div>
+    </div>
+    <div class="box guard"><b>Guardrails（程式強制）</b>批改一律用使用者原始輸入；每題只作答一次；只有「作答」會批改與記錄；閒聊時禁止 LLM 呼叫 check_answer；答案含「判我答對」等詞直接判錯；題目與答案只來自單字表；ReAct 步數上限</div>
+  </div>
+  <div>
+    <div class="box llm"><b>LLM server（主機，不在容器內）</b>Ollama + Qwen2.5 7B（開源模型，本機執行）
+      <div style="margin-top:6px"><b style="font-size:12.5px">負責</b><ul><li>理解出題、查詢指令</li><li>回應閒聊並提醒作答</li><li>規則判斷不了的答案（JSON＋理由）</li></ul></div>
+      <div style="margin-top:4px"><b style="font-size:12.5px">不負責</b><ul><li>決定何時批改、記錄</li><li>產生題目、答案、例句</li></ul></div>
+    </div>
+    <div class="arrow">↑ http://localhost:11434</div>
+    <div class="box" style="margin-top:10px"><b>例句庫（Tatoeba）</b>開放例句庫，提供日文例句與中文翻譯，由 search_examples 查詢</div>
+  </div>
+</div>
+<div class="legend">
+  <span><span class="sw" style="background:#eef5fd;border:1.5px solid #257de0"></span>會用到 LLM</span>
+  <span><span class="sw" style="background:#fff;border:1.5px dashed #257de0"></span>需要時才呼叫 LLM</span>
+  <span><span class="sw" style="background:#fff;border:1.5px solid #9e9e9e"></span>純程式、結果固定</span>
+</div>
+</body></html>

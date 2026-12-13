@@ -48,7 +48,8 @@ def generate(messages, tools=None, system=None, json_mode=False):
     或 {"ok": False, "error": ...}
 
     錯誤處理：
-    - 連不上 Ollama、逾時（例如模型第一次載入比較慢）：等一下再試，最多重試 MAX_LLM_RETRY 次
+    - 逾時（例如模型第一次載入比較慢）、連線中斷：等一下再試，最多重試 MAX_LLM_RETRY 次
+    - Ollama 沒有開（Connection refused）：重試也沒用，直接回報
     - 模型沒有下載（404）或其他 HTTP 錯誤：重試也沒用，直接回報
     """
     CALL_STATS["calls"] += 1
@@ -64,6 +65,7 @@ def generate(messages, tools=None, system=None, json_mode=False):
         payload["format"] = "json"
 
     last_error = ""
+    data = None
     for attempt in range(1 + MAX_LLM_RETRY):     # 第 1 次 + 重試 2 次
         CALL_STATS["attempts"] += 1
         try:
@@ -77,8 +79,10 @@ def generate(messages, tools=None, system=None, json_mode=False):
         except (urllib.error.URLError, TimeoutError, ConnectionError) as e:
             last_error = str(e)
             print(f"[llm] {LLM_MODEL} 第 {attempt + 1} 次失敗：{last_error[:80]}")
+            if "refused" in last_error.lower():
+                break                             # Ollama 沒有開，重試也沒用
             time.sleep(2 * (attempt + 1))
-    else:
+    if data is None:
         return {"ok": False, "error": f"連不上 Ollama（{OLLAMA_HOST}），請確認 Ollama 已經打開。最後的錯誤：{last_error}"}
 
     message = data.get("message") or {}
@@ -166,7 +170,14 @@ def grade(word, user_answer, direction="zh_to_ja"):
 
     llm = judge_with_llm(word, user_answer, direction)
     if not llm["ok"]:
-        return llm                                 # LLM 也失敗，把錯誤往上回報
+        # LLM 無法使用或回傳格式不對：不讓練習中斷，先依課本答案判為錯誤，並說明沒有經過 LLM 判斷
+        # （代價：如果學生寫的是課本以外的同義詞，會被判錯）
+        r["correct"] = False
+        r["error_type"] = "llm_unavailable"
+        r["explanation"] = "和課本答案不同。（LLM 目前無法使用，沒有判斷是不是同義詞）"
+        r["llm_error"] = llm["error"]                # 詳細原因留在執行紀錄裡
+        r["judged_by"] = "rule:fallback"
+        return r
 
     r["correct"] = llm["correct"]
     r["error_type"] = "llm_synonym" if llm["correct"] else "llm_wrong"

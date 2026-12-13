@@ -64,26 +64,28 @@ def get_stats(lesson=None, db_path=DB_PATH):
         conn = sqlite3.connect(db_path)
         if lesson is None:
             rows = conn.execute(
-                "SELECT word_key, is_correct FROM attempts ORDER BY id DESC"
+                "SELECT word_key, is_correct, created_at FROM attempts ORDER BY id DESC"
             ).fetchall()
         else:
             rows = conn.execute(
-                "SELECT word_key, is_correct FROM attempts WHERE lesson = ? ORDER BY id DESC",
+                "SELECT word_key, is_correct, created_at FROM attempts WHERE lesson = ? ORDER BY id DESC",
                 (lesson,),
             ).fetchall()
         conn.close()
     except sqlite3.Error as e:
         return {"ok": False, "error": f"資料庫錯誤：{e}"}
 
-    # rows 長這樣：[("6:パン", 1), ("6:食べます", 0), ...]，新的在前面
+    # rows 長這樣：[("6:パン", 1, "2026-12-11T13:30:00"), ...]，新的在前面
     total = len(rows)
     correct = 0
-    recent = {}   # 每個字最近幾次的結果，例如 {"6:食べます": [1, 0, 0]}
+    recent = {}         # 每個字最近幾次的結果，例如 {"6:食べます": [1, 0, 0]}
+    last_practiced = {} # 每個字最後一次練習的時間，例如 {"6:パン": "2026-12-11T13:30:00"}
 
-    for word_key, is_correct in rows:
+    for word_key, is_correct, created_at in rows:
         correct += is_correct
         if word_key not in recent:
             recent[word_key] = []
+            last_practiced[word_key] = created_at   # 新的在前面，所以第一次看到的就是最近一次
         if len(recent[word_key]) < WEAK_WINDOW:
             recent[word_key].append(is_correct)
 
@@ -109,6 +111,7 @@ def get_stats(lesson=None, db_path=DB_PATH):
         "weak_words": weak_words,
         "mastered_words": mastered_words,
         "practiced_words": list(recent.keys()),
+        "last_practiced": last_practiced,
     }
 
 

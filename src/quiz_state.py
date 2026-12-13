@@ -9,7 +9,7 @@
 
 class QuizState:
     def __init__(self):
-        self.questions = []   # 這一輪的題目，每題是 {"word_key", "question", "hint"}
+        self.questions = []   # 這一輪的題目，每題是 {"word_key", "question", "hint", "direction"}
         self.index = 0        # 現在是第幾題（從 0 開始）
         self.results = []     # 每題的結果，例如 {"word_key": "6:お茶", "status": "correct"}
 
@@ -37,10 +37,15 @@ class QuizState:
     def question_text(self):
         """目前這一題要顯示給使用者的文字"""
         q = self.current()
-        text = f"第 {self.index + 1} 題 / 共 {len(self.questions)} 題\n中文意思：{q['question']}"
+        if q.get("direction") == "ja_to_zh":       # 看日文寫中文
+            text = f"第 {self.index + 1} 題 / 共 {len(self.questions)} 題\n日文：{q['question']}"
+            ask = "請用中文回答意思（不會的話可以輸入「下一題」）："
+        else:                                       # 看中文寫日文（預設）
+            text = f"第 {self.index + 1} 題 / 共 {len(self.questions)} 題\n中文意思：{q['question']}"
+            ask = "請用日文回答（不會的話可以輸入「下一題」）："
         if q.get("hint"):
             text += f"\n提示：{q['hint']}"
-        return text + "\n請用日文回答（不會的話可以輸入「下一題」）："
+        return text + "\n" + ask
 
     def summary_text(self):
         """這一輪結束時的總結"""

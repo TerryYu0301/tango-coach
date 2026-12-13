@@ -1,4 +1,5 @@
 import json
+import re
 from datetime import datetime
 
 from src.config import (DB_PATH, LOG_DIR, MAX_ANSWER_ATTEMPTS, MAX_REACT_STEPS,
@@ -24,18 +25,32 @@ init_db(DB_PATH)
 
 # ---------- 給 Agent 用的工具（程式真正執行的部分） ----------
 
-def tool_pick_words(n=5, lesson=None):
-    """選字出題。只回傳題目（中文意思），不回傳答案，避免 LLM 先把答案說出來"""
+def tool_pick_words(n=5, lesson=None, direction="zh_to_ja"):
+    """
+    選字出題。
+    direction="zh_to_ja"：看中文寫日文，題目是中文意思
+    direction="ja_to_zh"：看日文寫中文，題目是日文（漢字與讀音）
+    """
+    if direction not in ("zh_to_ja", "ja_to_zh"):
+        return {"ok": False, "error": f"不支援的題型：{direction}，只能是 zh_to_ja 或 ja_to_zh"}
     r = pick_words(WORDS, n=int(n), lesson=int(lesson) if lesson else None)
     if not r["ok"]:
         return r
     questions = []
     for item in r["picked"]:
+        w = item["word"]
+        if direction == "ja_to_zh":
+            shown = w["kanji"] or w["kana"][0]
+            reading = "／".join(w["kana"])
+            question = shown if shown == reading else f"{shown}（{reading}）"
+        else:
+            question = "／".join(w["meaning"])
         questions.append({
             "word_key": item["word_key"],
-            "question": "／".join(item["word"]["meaning"]),
-            "hint": item["word"]["note"],
+            "question": question,
+            "hint": w["note"],
             "reason": item["reason"],
+            "direction": direction,
         })
     return {"ok": True, "questions": questions}
 
@@ -81,12 +96,17 @@ TOOLS = {
 TOOL_DECLARATIONS = [
     {
         "name": "pick_words",
-        "description": "從題庫選出要考的單字，弱點字優先。回傳每題的 word_key 和題目（中文意思）。",
+        "description": "從題庫選出要考的單字，弱點字和久未練習的字優先。回傳每題的 word_key 和題目。",
         "parameters": {
             "type": "object",
             "properties": {
                 "n": {"type": "integer", "description": "要出幾題"},
                 "lesson": {"type": "integer", "description": "只考第幾課；不指定就考全部"},
+                "direction": {
+                    "type": "string",
+                    "enum": ["zh_to_ja", "ja_to_zh"],
+                    "description": "zh_to_ja：看中文寫日文（預設）；ja_to_zh：看日文寫中文意思",
+                },
             },
             "required": ["n"],
         },
@@ -134,8 +154,8 @@ TOOL_DECLARATIONS = [
 SYSTEM_PROMPT = """你是「Tango Coach」，幫台灣大學生準備日文單字小考的助教。請一律用繁體中文回答。
 
 出題規則：
-1. 使用者想練習時，先呼叫 pick_words 取得題目，再「一次只出一題」。如果使用者有指定第幾課，一定要傳入 lesson 參數。
-2. 出題時只顯示中文意思（question），以及提示（hint，如果有的話），請使用者用日文回答。
+1. 使用者想練習時，先呼叫 pick_words 取得題目，再「一次只出一題」。如果使用者有指定第幾課，一定要傳入 lesson 參數；如果使用者想練「看日文寫中文」，傳入 direction="ja_to_zh"。
+2. 出題時只顯示題目（question），以及提示（hint，如果有的話）。看中文寫日文的題目請使用者用日文回答；看日文寫中文的題目請使用者用中文回答意思。
 3. 在使用者回答前，絕對不要說出答案或讀音。
 
 批改規則：
@@ -208,16 +228,19 @@ def run_quiz_turn(session, user_input):
     session["last_user_input"] = user_input
     log_trace(session, 0, "user", {"text": user_input})
 
-    intent = classify_input(user_input, word, VOCAB_KANJI)
+    direction = q.get("direction", "zh_to_ja")
+    intent = classify_input(user_input, word, VOCAB_KANJI, direction)
     log_trace(session, 1, "intent", {"word_key": q["word_key"], **intent})
     shown = word["kanji"] or word["kana"][0]
     reading = "／".join(word["kana"])
     full_answer = shown if reading == shown else f"{shown}（{reading}）"    # 例如 見ます（みます）、ビデオ
+    if direction == "ja_to_zh":
+        shown = full_answer = "／".join(word["meaning"])                   # 看日文寫中文：答案是中文意思
 
     # 1. 閒聊：不批改、不記錄，交給 LLM 回應，並禁止它呼叫 check_answer
     if intent["intent"] == "chat":
         note = (f"{user_input}\n\n（系統提示：使用者正在作答第 {quiz.index + 1} 題，題目是「{q['question']}」。"
-                f"這句話被判斷為閒聊，不是答案。請簡短回應，最後提醒他用日文作答這一題。不要呼叫 check_answer。）")
+                f"這句話被判斷為閒聊，不是答案。請簡短回應，最後提醒他用{'中文' if direction == 'ja_to_zh' else '日文'}作答這一題。不要呼叫 check_answer。）")
         return run_react_turn(session, user_input, llm_text=note)
 
     # 2. 指令（例如「下一題」）：公布答案，不記錄
@@ -227,7 +250,7 @@ def run_quiz_turn(session, user_input):
 
     # 3. 作答：程式直接批改並記錄（規則判斷不了才會呼叫 LLM）
     else:
-        r = grade(word, user_input)
+        r = grade(word, user_input, direction)
         log_trace(session, 1, "observation", {"tool": "check_answer", "result": r})
         if not r["ok"]:
             return f"（系統）這次沒辦法批改：{r['error']}。請再輸入一次答案。"
@@ -285,6 +308,70 @@ def seed_quiz(session, word_keys):
     return reply
 
 
+# ---------- 規則備援：LLM 無法使用時（作業四） ----------
+
+CHINESE_DIGITS = {"一": 1, "二": 2, "兩": 2, "三": 3, "四": 4, "五": 5, "六": 6, "七": 7, "八": 8, "九": 9, "十": 10}
+
+
+def parse_number(text):
+    """把「3」「三」「十二」轉成整數；看不懂就回傳 None"""
+    if text.isdigit():
+        return int(text)
+    if text in CHINESE_DIGITS:
+        return CHINESE_DIGITS[text]
+    if len(text) == 2 and text[0] == "十" and text[1] in CHINESE_DIGITS:      # 十二
+        return 10 + CHINESE_DIGITS[text[1]]
+    if len(text) == 2 and text[1] == "十" and text[0] in CHINESE_DIGITS:      # 二十
+        return CHINESE_DIGITS[text[0]] * 10
+    return None
+
+
+def rule_fallback(session, user_input):
+    """
+    LLM（Ollama）連不上時，用規則處理最基本的指令，讓練習不中斷：
+    - 考試中：請使用者直接作答（作答和指令本來就不需要 LLM）
+    - 「考我第 6 課 3 題」這類出題指令：用規則找出課數、題數、題型，直接出題
+    - 「我哪些字比較弱」這類查詢：直接呼叫 get_stats
+    其他看不懂的句子回傳 None，由呼叫的地方回報 LLM 無法使用。
+    """
+    quiz = session["quiz"]
+    note = "（LLM 目前無法使用，改用規則處理）\n"
+
+    if quiz.active():
+        reply = note + "這句話我現在沒辦法回應，請直接作答，或輸入「下一題」跳過。\n\n" + quiz.question_text()
+    elif re.search(r"考|練習|複習|出題|測驗", user_input):
+        n_match = re.search(r"(\d+|[一二兩三四五六七八九十]+)\s*題", user_input)
+        lesson_match = re.search(r"第\s*(\d+|[一二三四五六七八九十]+)\s*課", user_input)
+        n = parse_number(n_match.group(1)) if n_match else 5
+        lesson = parse_number(lesson_match.group(1)) if lesson_match else None
+        direction = "ja_to_zh" if re.search(r"看日文|寫中文|中文意思", user_input) else "zh_to_ja"
+        result = tool_pick_words(n=n or 5, lesson=lesson, direction=direction)
+        log_trace(session, 1, "fallback", {"tool": "pick_words",
+                                           "args": {"n": n, "lesson": lesson, "direction": direction},
+                                           "result": result})
+        if not result["ok"]:
+            reply = note + f"沒辦法出題：{result['error']}"
+        else:
+            quiz.start(result["questions"])
+            reply = note + f"好的，這一輪共 {len(result['questions'])} 題。\n\n{quiz.question_text()}"
+    elif re.search(r"弱點|成績|統計|正確率|哪些字", user_input):
+        stats = tool_get_stats()
+        log_trace(session, 1, "fallback", {"tool": "get_stats", "result": stats})
+        if not stats["ok"]:
+            reply = note + f"沒辦法查詢：{stats['error']}"
+        else:
+            weak = "、".join(k.split(":", 1)[1] for k in stats["weak_words"]) or "目前沒有"
+            acc = "還沒有紀錄" if stats["accuracy"] is None else f"{round(stats['accuracy'] * 100)}%"
+            reply = note + (f"總作答次數：{stats['total_attempts']} 次\n整體正確率：{acc}\n"
+                            f"已練習單字數：{stats['words_practiced']} 個\n弱點字：{weak}")
+    else:
+        return None
+
+    log_trace(session, 1, "answer", {"text": reply, "model": None})
+    session["history"].append({"role": "assistant", "content": reply})
+    return reply
+
+
 # ---------- ReAct 迴圈 ----------
 
 def run_react_turn(session, user_input, llm_text=None):
@@ -299,6 +386,10 @@ def run_react_turn(session, user_input, llm_text=None):
         r = generate(history, tools=TOOLS_FOR_LLM, system=SYSTEM_PROMPT)
         if not r["ok"]:
             log_trace(session, step, "error", {"error": r["error"]})
+            if USE_STATE_MACHINE and step == 1:
+                fallback = rule_fallback(session, user_input)    # 作業四：LLM 不能用時，改用規則處理
+                if fallback:
+                    return fallback
             return "（系統）LLM 暫時無法使用，請稍後再試。"
 
         text = r["text"]

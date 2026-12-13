@@ -2,6 +2,9 @@ import csv
 import random
 import re
 
+from datetime import datetime, timedelta
+
+from src.config import STALE_DAYS
 from src.db import DB_PATH, get_stats, make_word_key
 
 # kana 欄只能有平假名、片假名、長音符號和 /
@@ -91,18 +94,23 @@ def pick_words(words, n=10, lesson=None, db_path=DB_PATH):
     weak = set(stats["weak_words"])
     mastered = set(stats["mastered_words"])
     practiced = set(stats["practiced_words"])
+    last_practiced = stats.get("last_practiced", {})
+    stale_before = (datetime.now() - timedelta(days=STALE_DAYS)).isoformat(timespec="seconds")
 
-    # 把每個字分到四個組
+    # 把每個字分到五個組
     weak_group = []       # 1. 弱點字
-    new_group = []        # 2. 還沒考過的字
-    review_group = []     # 3. 考過但還不熟
-    mastered_group = []   # 4. 已經熟練
+    stale_group = []      # 2. 超過 STALE_DAYS 天沒練習（不是弱點）
+    new_group = []        # 3. 還沒考過的字
+    review_group = []     # 4. 考過但還不熟
+    mastered_group = []   # 5. 已經熟練
     for w in candidates:
         key = make_word_key(w)
         if key in weak:
             weak_group.append(w)
         elif key not in practiced:
             new_group.append(w)
+        elif last_practiced.get(key, "") < stale_before:
+            stale_group.append(w)
         elif key in mastered:
             mastered_group.append(w)
         else:
@@ -113,11 +121,14 @@ def pick_words(words, n=10, lesson=None, db_path=DB_PATH):
     random.shuffle(new_group)
     random.shuffle(review_group)
     random.shuffle(mastered_group)
+    # 久未練習的字：越久沒練習的越先考（時間字串可以直接比大小）
+    stale_group.sort(key=lambda w: last_practiced.get(make_word_key(w), ""))
 
     # 依優先順序拿，拿滿 n 個就停
     picked = []
     groups = [
         ("弱點", weak_group),
+        ("久未練習", stale_group),
         ("新字", new_group),
         ("複習", review_group),
         ("已熟練", mastered_group),

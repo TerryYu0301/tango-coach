@@ -21,6 +21,7 @@ USE_STATE_MACHINE = os.environ.get("TANGO_STATE_MACHINE", "1") == "1"
 WEAK_WINDOW = 3          # 看每個字最近 3 次作答
 WEAK_THRESHOLD = 2       # 最近 3 次裡錯 2 次以上 → 弱點
 MASTERED_STREAK = 3      # 最近連續答對 3 次 → 熟練
+STALE_DAYS = 7           # 超過 7 天沒練習的字（且不是弱點）→ 列為「久未練習」，優先複習
 
 # ---------- 批改與重試界線 ----------
 MAX_ANSWER_ATTEMPTS = 1  # 每一題只能作答 1 次（答錯會公布答案，不能重答）
