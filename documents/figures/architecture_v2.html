@@ -29,11 +29,11 @@ ul{padding-left:16px} li{margin:1px 0}
     <div class="box"><b>練習結果</b>題目、對錯與錯誤類型、正確答案、例句、每輪總結、弱點統計</div>
   </div>
   <div class="container">
-    <div class="ctitle">Agent 容器（Podman）　run_turn：考試進行中 → 考試流程控制；其他時候 → ReAct 控制器</div>
+    <div class="ctitle">Agent 容器（Podman）　run_turn：考試中 → 考試流程控制；查詢弱點 → 程式直接處理；其他 → ReAct</div>
     <div class="row r3">
-      <div class="box llm"><b>ReAct 控制器（考試以外）</b>LLM 理解指令，決定呼叫 pick_words、get_stats；考試中只負責回應閒聊，且不能呼叫 check_answer</div>
+      <div class="box llm"><b>ReAct 控制器（考試以外）</b>LLM 理解出題等指令並呼叫 pick_words；考試中只負責回應閒聊，且不能呼叫 check_answer</div>
       <div class="box"><b>考試流程控制（狀態管理）</b>QuizState 記住題目、第幾題、每題結果<br>意圖判斷：作答／指令／閒聊<br>作答 → 批改、記錄、找例句、出下一題</div>
-      <div class="box"><b>規則備援</b>LLM 連不上時，用規則解析「考第 6 課 3 題」直接出題、查詢弱點，練習不中斷</div>
+      <div class="box"><b>程式直接處理</b>查詢弱點、成績 → 直接呼叫 get_stats<br>LLM 連不上時（規則備援）→ 解析「考第 6 課 3 題」直接出題</div>
     </div>
     <div class="label">Tools（Python 函式）</div>
     <div class="row r4">

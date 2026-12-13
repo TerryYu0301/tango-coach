@@ -17,6 +17,7 @@ Tango Coach 是一個幫助準備日文單字小考的 AI Agent。使用者匯�
 - 考試中由程式控制流程，先判斷使用者是在作答、下指令還是閒聊，閒聊不會被當成答案批改（作業三）
 - 考試中可以輸入「下一題」「不知道」跳過該題，不會記成答錯（作業三）
 - LLM（Ollama）沒有開或無法回應時，仍可用規則出題、批改與查詢弱點，練習不中斷（作業四）
+- 查詢弱點與成績（句子含「弱點」「成績」「統計」「正確率」「哪些字」，且不含「考」「練習」等出題詞）由程式直接呼叫 get_stats，不交給 LLM 決定（作業四：期末測試發現 Qwen 不一定會呼叫 get_stats）
 
 ## 系統架構
 
@@ -26,7 +27,7 @@ Tango Coach 是一個幫助準備日文單字小考的 AI Agent。使用者匯�
 - 如果需要工具，LLM 提出要呼叫的工具和參數（Action），由程式執行工具，再把結果（Observation）交回給 LLM
 - 重複上面的步驟，直到 LLM 不需要工具，直接回覆使用者
 
-作業三加入狀態管理：考試開始後，由程式記住目前第幾題，考試中的每句輸入先由程式判斷意圖，作答直接由程式批改、記錄、找例句、出下一題，只有閒聊才進入上面的 ReAct 迴圈。考試以外的對話（出題、查詢弱點等）仍由 ReAct 處理。詳見下方「作業三：狀態管理與實驗」。
+作業三加入狀態管理：考試開始後，由程式記住目前第幾題，考試中的每句輸入先由程式判斷意圖，作答直接由程式批改、記錄、找例句、出下一題，只有閒聊才進入上面的 ReAct 迴圈。考試以外的對話（例如出題）仍由 ReAct 處理；查詢弱點與成績在期末改由程式直接呼叫 get_stats；LLM 無法使用時由規則備援出題。詳見下方「作業三：狀態管理與實驗」、documents/技術報告.pdf 與架構圖 documents/figures/architecture_v2.png。
 
 檔案說明：
 
@@ -43,10 +44,14 @@ Tango Coach 是一個幫助準備日文單字小考的 AI Agent。使用者匯�
 - data/vocab_L5-6.csv：單字表，第 5、6 課，共 100 個字
 - tests/test_cases.json：作業三的測試資料集，21 個案例
 - tests/run_experiment.py：作業三的實驗腳本，比較改善前後
-- tests/check_intent.py：不需 API 金鑰，檢查 21 個案例的意圖判斷結果
+- tests/check_intent.py：不需要 LLM，檢查 21 個案例的意圖判斷結果
+- tests/final_cases.json、tests/run_final.py：期末 20 個測試案例與自動測試腳本
+- tests/results_final/：期末測試結果（final_results.md 為 Test ID／輸入／預期輸出／實際輸出／結果表格）
 - tests/results/：實驗結果與每個案例的執行紀錄
 - documents/作業三_實驗報告.pdf：作業三實驗報告（另有 Word 檔）
 - documents/專案規劃文件_正式版.pdf：期末版專案規劃文件（另有 Word 檔），第 14 節整理作業一到期末的設計演進
+- documents/技術報告.pdf：期末技術報告（另有 Word 檔），說明系統架構、元件、工作流、部署、錯誤處理、評估與限制
+- documents/figures/：架構圖 architecture_v2 與流程圖 workflow（PNG 與 HTML 原始檔）
 - documents/figures/architecture_v2.png：系統架構圖（原始檔為同資料夾的 architecture_v2.html）
 
 ## 安裝與執行
@@ -92,6 +97,52 @@ Tango Coach 是一個幫助準備日文單字小考的 AI Agent。使用者匯�
 - 結束
 
 看中文寫日文的題目，直接輸入日文答案，可以用漢字或假名；看日文寫中文的題目，輸入中文意思。不會的話可以輸入「下一題」或「不知道」跳過，會公布答案但不記成答錯。
+
+## 系統需求、環境變數、測試與除錯
+
+系統需求：macOS（Apple 晶片，開發與測試環境）或 Linux；建議 16 GB 記憶體（Qwen2.5 7B 約需 5 GB）；Python 3.11；Ollama；容器部署另需 Podman。程式只用 Python 標準函式庫，沒有需要另外安裝的套件。
+
+環境變數（都有預設值，一般不需要設定）：
+
+| 變數 | 預設值 | 用途 |
+|---|---|---|
+| TANGO_MODEL | qwen2.5:7b | 使用的 Ollama 模型 |
+| OLLAMA_HOST | http://localhost:11434（容器內為 http://host.containers.internal:11434） | Ollama 服務位置 |
+| TANGO_DB | data/tango.db | 作答紀錄資料庫 |
+| TANGO_LOG_DIR | logs | 執行紀錄資料夾 |
+| TANGO_STATE_MACHINE | 1 | 設為 0 時使用作業二的純 ReAct 流程（實驗用） |
+
+測試：
+
+    python -m tests.check_intent                   # 不需要 LLM，約 1 秒，預期 20 個符合、1 個已知限制
+    python -m tests.run_final                      # 期末 20 個案例，需要 Ollama，約 1 分鐘
+    python -m tests.run_experiment --mode after    # 作業三實驗（--mode before／after、--compare）
+    python -m src.llm                              # 批改與防止答案操控 LLM 的小測試
+
+期末測試結果（2026-12-13，Qwen2.5 7B）：20 個案例中 18 個 Pass、2 個 Fail，Fail 的 F19、F20 是已知限制（見「已知限制」）。第一次執行時 F03 失敗（Qwen 被問弱點時沒有呼叫 get_stats），因此改為由程式直接處理查詢，第一次的結果保留在 tests/results_final/run1_before_stats_fix/。
+
+預期輸出（節錄）：
+
+    你：考我第 6 課 2 題
+    Coach：好的，這一輪共 2 題。
+    第 1 題 / 共 2 題
+    中文意思：茶
+    請用日文回答（不會的話可以輸入「下一題」）：
+    你：おちゃ
+    Coach：正確！
+
+除錯建議：
+
+| 狀況 | 解決方式 |
+|---|---|
+| No module named 'src' | 先 cd 到 tango-coach 資料夾再執行 |
+| 提示字元前有 (base)，出現找不到模組 | Anaconda 環境沒有關：conda deactivate，再 source .venv/bin/activate |
+| 回覆出現「LLM 目前無法使用，改用規則處理」 | Ollama 沒有開：從應用程式打開 Ollama，或執行 ollama serve |
+| 找不到模型 qwen2.5:7b | 執行 ollama pull qwen2.5:7b |
+| 容器中出現「改用規則處理」 | 確認主機的 Ollama 已開啟、podman machine 正在執行 |
+| 回應很慢 | 第一次呼叫要把模型載入記憶體；記憶體不足時設定 TANGO_MODEL=qwen2.5:3b |
+| 例句一直找不到 | 確認網路可以連到 tatoeba.org |
+| 容器內執行紀錄的時間少 8 小時 | 容器使用 UTC 時間，屬正常現象 |
 
 ## Tool 定義
 
@@ -182,7 +233,6 @@ LLM 呼叫失敗時的處理方式：
 LLM 無法使用時的規則備援（src/agent.py 的 rule_fallback，作業四）：
 
 - 考試以外說「考我第 6 課 3 題」「考我第五課兩題，看日文寫中文」：用規則找出題數、課數、題型，直接出題
-- 說「我哪些字比較弱」「成績」「正確率」：直接呼叫 get_stats 顯示統計
 - 考試中的閒聊：請使用者直接作答或輸入「下一題」（作答和指令本來就不需要 LLM）
 - 規則判斷不了的答案：依課本答案判為錯誤，並註明沒有經過 LLM 判斷
 - 回覆開頭會標示「（LLM 目前無法使用，改用規則處理）」；這個備援只在作業三的流程（USE_STATE_MACHINE）開啟時啟用
@@ -209,10 +259,12 @@ LLM 無法使用時的規則備援（src/agent.py 的 rule_fallback，作業四�
 每次執行會在 logs/ 產生 trace_日期_時間.jsonl，一行一筆 JSON，type 欄位代表這一筆的種類：
 
 - user：使用者輸入
-- action：LLM 決定呼叫的工具與參數
+- intent：考試中的意圖判斷結果（作答／指令／閒聊）與理由
+- action：呼叫的工具與參數；model 為 null 表示由程式直接呼叫，不是 LLM 決定的
 - observation：工具執行的結果
 - guardrail：被 Guardrail 攔下的紀錄
-- answer：給使用者的回覆
+- fallback：LLM 無法使用時，規則備援做了什麼
+- answer：給使用者的回覆；model 為 null 表示回覆由程式產生
 - error：錯誤
 
 附上的執行紀錄檔：

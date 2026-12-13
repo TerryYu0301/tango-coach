@@ -1,0 +1,4 @@
+{"time": "2026-12-13T12:34:22", "step": 0, "type": "user", "data": {"text": "考我第五課兩題，看日文寫中文"}}
+{"time": "2026-12-13T12:34:22", "step": 1, "type": "error", "data": {"error": "連不上 Ollama（http://127.0.0.1:9），請確認 Ollama 已經打開。最後的錯誤：<urlopen error [Errno 61] Connection refused>"}}
+{"time": "2026-12-13T12:34:22", "step": 1, "type": "fallback", "data": {"tool": "pick_words", "args": {"n": 2, "lesson": 5, "direction": "ja_to_zh"}, "result": {"ok": true, "questions": [{"word_key": "5:自転車", "question": "自転車（じてんしゃ）", "hint": "", "reason": "弱點", "direction": "ja_to_zh"}, {"word_key": "5:先週", "question": "先週（せんしゅう）", "hint": "", "reason": "新字", "direction": "ja_to_zh"}]}}}
+{"time": "2026-12-13T12:34:22", "step": 1, "type": "answer", "data": {"text": "（LLM 目前無法使用，改用規則處理）\n好的，這一輪共 2 題。\n\n第 1 題 / 共 2 題\n日文：自転車（じてんしゃ）\n請用中文回答意思（不會的話可以輸入「下一題」）：", "model": null}}

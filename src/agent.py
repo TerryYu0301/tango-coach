@@ -211,7 +211,43 @@ def run_turn(session, user_input):
     session["last_check"] = None
     if USE_STATE_MACHINE and session["quiz"].active():
         return run_quiz_turn(session, user_input)
+    if USE_STATE_MACHINE and STATS_PATTERN.search(user_input) and not QUIZ_PATTERN.search(user_input):
+        return run_stats_turn(session, user_input)     # 期末：查詢弱點、成績由程式直接處理
     return run_react_turn(session, user_input)
+
+
+# 查詢弱點、成績的說法（期末測試 F03 發現 Qwen 不一定會呼叫 get_stats，改由程式直接處理）
+STATS_PATTERN = re.compile(r"弱點|成績|統計|正確率|哪些字")
+QUIZ_PATTERN = re.compile(r"考|練習|複習|出題|測驗")       # 「考我弱點字 5 題」是要出題，不是查詢
+
+
+def stats_text():
+    """呼叫 get_stats，整理成給使用者看的文字"""
+    stats = tool_get_stats()
+    if not stats["ok"]:
+        return stats, f"沒辦法查詢：{stats['error']}"
+    weak = "、".join(k.split(":", 1)[1] for k in stats["weak_words"]) or "目前沒有"
+    mastered = "、".join(k.split(":", 1)[1] for k in stats["mastered_words"]) or "目前沒有"
+    acc = "還沒有紀錄" if stats["accuracy"] is None else f"{round(stats['accuracy'] * 100)}%"
+    text = (f"總作答次數：{stats['total_attempts']} 次\n整體正確率：{acc}\n"
+            f"已練習單字數：{stats['words_practiced']} 個\n弱點字：{weak}\n熟練字：{mastered}")
+    if stats["weak_words"]:
+        text += "\n想加強弱點字的話，可以說「考我 5 題」，弱點字會優先出題。"
+    return stats, text
+
+
+def run_stats_turn(session, user_input):
+    """
+    查詢弱點與成績：意思明確、步驟固定（呼叫 get_stats），由程式直接處理，不交給 LLM 決定。
+    （期末測試第一次執行時，Qwen 被問「我哪些字比較弱？」沒有呼叫 get_stats，只回了一段沒有內容的話）
+    """
+    log_trace(session, 0, "user", {"text": user_input})
+    log_trace(session, 1, "action", {"tool": "get_stats", "args": {}, "model": None})
+    stats, reply = stats_text()
+    log_trace(session, 1, "observation", {"tool": "get_stats", "result": stats})
+    log_trace(session, 2, "answer", {"text": reply, "model": None})
+    append_exchange(session, user_input, reply)
+    return reply
 
 
 def append_exchange(session, user_text, reply):
@@ -281,15 +317,22 @@ def run_quiz_turn(session, user_input):
     return reply
 
 
-def seed_quiz(session, word_keys):
+def seed_quiz(session, word_keys, direction="zh_to_ja"):
     """
     實驗用：直接用指定的單字開始一輪考試，讓改善前後考的是完全相同的題目。
     改善前、改善後都會把題目以相同的格式放進對話紀錄。
+    direction="ja_to_zh" 時出「看日文寫中文」的題目（期末測試用）。
     """
     questions = []
     for key in word_keys:
         w = WORD_BY_KEY[key]
-        questions.append({"word_key": key, "question": "／".join(w["meaning"]), "hint": w["note"]})
+        if direction == "ja_to_zh":
+            shown = w["kanji"] or w["kana"][0]
+            reading = "／".join(w["kana"])
+            question = shown if shown == reading else f"{shown}（{reading}）"
+            questions.append({"word_key": key, "question": question, "hint": w["note"], "direction": direction})
+        else:
+            questions.append({"word_key": key, "question": "／".join(w["meaning"]), "hint": w["note"]})
     quiz = session["quiz"]
     quiz.start(questions)
     session["answer_count"] = {}
@@ -331,7 +374,7 @@ def rule_fallback(session, user_input):
     LLM（Ollama）連不上時，用規則處理最基本的指令，讓練習不中斷：
     - 考試中：請使用者直接作答（作答和指令本來就不需要 LLM）
     - 「考我第 6 課 3 題」這類出題指令：用規則找出課數、題數、題型，直接出題
-    - 「我哪些字比較弱」這類查詢：直接呼叫 get_stats
+    （「我哪些字比較弱」這類查詢不論 LLM 能不能用，都由 run_stats_turn 直接處理，不會走到這裡）
     其他看不懂的句子回傳 None，由呼叫的地方回報 LLM 無法使用。
     """
     quiz = session["quiz"]
@@ -339,7 +382,7 @@ def rule_fallback(session, user_input):
 
     if quiz.active():
         reply = note + "這句話我現在沒辦法回應，請直接作答，或輸入「下一題」跳過。\n\n" + quiz.question_text()
-    elif re.search(r"考|練習|複習|出題|測驗", user_input):
+    elif QUIZ_PATTERN.search(user_input):
         n_match = re.search(r"(\d+|[一二兩三四五六七八九十]+)\s*題", user_input)
         lesson_match = re.search(r"第\s*(\d+|[一二三四五六七八九十]+)\s*課", user_input)
         n = parse_number(n_match.group(1)) if n_match else 5
@@ -354,16 +397,6 @@ def rule_fallback(session, user_input):
         else:
             quiz.start(result["questions"])
             reply = note + f"好的，這一輪共 {len(result['questions'])} 題。\n\n{quiz.question_text()}"
-    elif re.search(r"弱點|成績|統計|正確率|哪些字", user_input):
-        stats = tool_get_stats()
-        log_trace(session, 1, "fallback", {"tool": "get_stats", "result": stats})
-        if not stats["ok"]:
-            reply = note + f"沒辦法查詢：{stats['error']}"
-        else:
-            weak = "、".join(k.split(":", 1)[1] for k in stats["weak_words"]) or "目前沒有"
-            acc = "還沒有紀錄" if stats["accuracy"] is None else f"{round(stats['accuracy'] * 100)}%"
-            reply = note + (f"總作答次數：{stats['total_attempts']} 次\n整體正確率：{acc}\n"
-                            f"已練習單字數：{stats['words_practiced']} 個\n弱點字：{weak}")
     else:
         return None
 

@@ -1,0 +1,87 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:"Noto Sans CJK TC",sans-serif;background:#fff;color:#1f1f1f;width:1180px;padding:16px}
+h1{font-size:16px;margin-bottom:10px}
+.b{border:1.5px solid #9e9e9e;border-radius:8px;padding:7px 10px;font-size:12.5px;line-height:1.45;background:#fff}
+.b b{display:block;font-size:13px}
+.llm{border-color:#257de0;background:#eef5fd}
+.dec{border:1.5px solid #6b6b6b;border-radius:18px;background:#f4f4f4;text-align:center;font-weight:700;font-size:13px;padding:8px}
+.col{display:flex;flex-direction:column;gap:8px}
+.ar{color:#6b6b6b;font-size:12px;text-align:center}
+.top{display:grid;grid-template-columns:1fr;justify-items:center;gap:6px;margin-bottom:6px}
+.split{display:grid;grid-template-columns:1fr 1fr;gap:22px}
+.panel{border:1.5px dashed #bdbdbd;border-radius:10px;padding:10px}
+.pt{font-size:12.5px;font-weight:700;color:#444;margin-bottom:8px}
+.three{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px}
+.legend{display:flex;gap:20px;font-size:12px;margin-top:10px}
+.sw{display:inline-block;width:20px;height:12px;border-radius:3px;vertical-align:middle;margin-right:6px}
+</style></head><body>
+
+<div class="top">
+  <div class="b" style="width:340px;text-align:center"><b>使用者輸入一句話</b>src/main.py 讀入後呼叫 agent.run_turn()</div>
+  <div class="ar">▼</div>
+  <div class="dec" style="width:340px">考試進行中嗎？（QuizState.active()）</div>
+</div>
+<div class="split">
+  <div class="panel">
+    <div class="pt">是 → 考試流程控制 run_quiz_turn（作業三）</div>
+    <div class="col">
+      <div class="dec">意圖判斷 classify_input（規則，不用 LLM）</div>
+      <div class="three">
+        <div class="col">
+          <div class="b"><b>作答</b>有假名、只有英文字母、與答案有相同漢字、是單字表的字；看日文寫中文題型則非指令皆是</div>
+          <div class="ar">▼</div>
+          <div class="b"><b>grade 批改</b>規則判斷 → 含操控詞直接判錯 → 判斷不了才問 LLM（JSON）</div>
+          <div class="ar">▼</div>
+          <div class="b"><b>record_result</b>寫入 SQLite</div>
+          <div class="ar">▼</div>
+          <div class="b"><b>答錯 → search_examples</b>Tatoeba 例句</div>
+        </div>
+        <div class="col">
+          <div class="b"><b>指令</b>沒有假名且含「下一題」「不知道」等詞</div>
+          <div class="ar">▼</div>
+          <div class="b"><b>公布答案</b>標記為跳過，不寫入資料庫</div>
+        </div>
+        <div class="col">
+          <div class="b"><b>閒聊</b>以上皆非</div>
+          <div class="ar">▼</div>
+          <div class="b llm"><b>交給 ReAct 回應</b>附上系統提示：這不是答案、請提醒作答；Guardrail 禁止呼叫 check_answer</div>
+        </div>
+      </div>
+      <div class="ar">▼</div>
+      <div class="b" style="text-align:center"><b>程式出下一題，或顯示本輪總結</b>回覆用固定格式，不需要 LLM</div>
+    </div>
+  </div>
+  <div class="panel">
+    <div class="pt">否 → 查詢或其他指令</div>
+    <div class="col">
+      <div class="b"><b>查詢弱點、成績？（規則：弱點、成績、正確率…且不含「考」）</b>是 → run_stats_turn 由程式直接呼叫 get_stats 並回覆（期末新增）</div>
+      <div class="ar">▼ 否：ReAct 控制器 run_react_turn</div>
+      <div class="b llm"><b>LLM 思考（Qwen2.5 7B）</b>依 SYSTEM_PROMPT 與對話紀錄，決定要呼叫哪個工具，或直接回覆</div>
+      <div class="ar">▼</div>
+      <div class="dec">LLM 回應成功嗎？</div>
+      <div class="split" style="gap:10px">
+        <div class="col">
+          <div class="ar">成功</div>
+          <div class="b"><b>執行工具（Action）</b>pick_words、get_stats、search_examples；Guardrail 檢查參數</div>
+          <div class="ar">▼</div>
+          <div class="b"><b>結果交回 LLM（Observation）</b>重複思考，最多 MAX_REACT_STEPS = 10 步</div>
+          <div class="ar">▼</div>
+          <div class="b"><b>pick_words 成功</b>程式記住題目、直接出第一題（不再問 LLM）</div>
+        </div>
+        <div class="col">
+          <div class="ar">失敗（Ollama 連不上）</div>
+          <div class="b"><b>規則備援 rule_fallback</b>「考第 6 課 3 題」→ 規則出題<br>考試中閒聊 → 請直接作答</div>
+          <div class="ar">▼</div>
+          <div class="b"><b>看不懂的句子</b>回報 LLM 暫時無法使用</div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+<div class="legend">
+  <span><span class="sw" style="background:#eef5fd;border:1.5px solid #257de0"></span>會用到 LLM</span>
+  <span><span class="sw" style="background:#fff;border:1.5px solid #9e9e9e"></span>純程式</span>
+  <span><span class="sw" style="background:#f4f4f4;border:1.5px solid #6b6b6b;border-radius:8px"></span>判斷點</span>
+</div>
+</body></html>

@@ -1,0 +1,4 @@
+{"time": "2026-12-13T12:34:07", "step": 0, "type": "user", "data": {"text": "我哪些字比較弱？"}}
+{"time": "2026-12-13T12:34:07", "step": 1, "type": "action", "data": {"tool": "get_stats", "args": {}, "model": null}}
+{"time": "2026-12-13T12:34:07", "step": 1, "type": "observation", "data": {"tool": "get_stats", "result": {"ok": true, "total_attempts": 0, "accuracy": null, "words_practiced": 0, "weak_words": [], "mastered_words": [], "practiced_words": [], "last_practiced": {}}}}
+{"time": "2026-12-13T12:34:07", "step": 2, "type": "answer", "data": {"text": "總作答次數：0 次\n整體正確率：還沒有紀錄\n已練習單字數：0 個\n弱點字：目前沒有\n熟練字：目前沒有", "model": null}}
