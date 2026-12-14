@@ -51,6 +51,7 @@ Tango Coach 是一個幫助準備日文單字小考的 AI Agent。使用者匯�
 - documents/作業三_實驗報告.pdf：作業三實驗報告（另有 Word 檔）
 - documents/專案規劃文件_正式版.pdf：期末版專案規劃文件（另有 Word 檔），第 14 節整理作業一到期末的設計演進
 - documents/技術報告.pdf：期末技術報告（另有 Word 檔），說明系統架構、元件、工作流、部署、錯誤處理、評估與限制
+- documents/自我評估報告.pdf：期末自我評估（另有 Word 檔），包含目標達成度、對照評分項目的自評、不足與學到的事
 - documents/figures/：架構圖 architecture_v2 與流程圖 workflow（PNG 與 HTML 原始檔）
 - documents/figures/architecture_v2.png：系統架構圖（原始檔為同資料夾的 architecture_v2.html）
 
