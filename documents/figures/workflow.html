@@ -24,7 +24,7 @@ h1{font-size:16px;margin-bottom:10px}
 </div>
 <div class="split">
   <div class="panel">
-    <div class="pt">是 → 考試流程控制 run_quiz_turn（作業三）</div>
+    <div class="pt">是 → 考試流程控制 run_quiz_turn</div>
     <div class="col">
       <div class="dec">意圖判斷 classify_input（規則，不用 LLM）</div>
       <div class="three">
@@ -55,7 +55,7 @@ h1{font-size:16px;margin-bottom:10px}
   <div class="panel">
     <div class="pt">否 → 查詢或其他指令</div>
     <div class="col">
-      <div class="b"><b>查詢弱點、成績？（規則：弱點、成績、正確率…且不含「考」）</b>是 → run_stats_turn 由程式直接呼叫 get_stats 並回覆（期末新增）</div>
+      <div class="b"><b>查詢弱點、成績？（規則：弱點、成績、正確率…且不含「考」）</b>是 → run_stats_turn 由程式直接呼叫 get_stats 並回覆</div>
       <div class="ar">▼ 否：ReAct 控制器 run_react_turn</div>
       <div class="b llm"><b>LLM 思考（Qwen2.5 7B）</b>依 SYSTEM_PROMPT 與對話紀錄，決定要呼叫哪個工具，或直接回覆</div>
       <div class="ar">▼</div>
